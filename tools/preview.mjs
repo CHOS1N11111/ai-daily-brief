@@ -10,6 +10,7 @@ async function main() {
   const config = ['AI_BASE_URL', 'AI_MODEL', 'AI_REASONING_EFFORT', 'AI_API_KEY'];
   const gas = vm.createContext({
     URL,
+    console: {log: message => console.error(message)},
     PropertiesService: { getScriptProperties: () => ({
       getProperty: name => config.includes(name) ? process.env[name] || null : null
     }) }

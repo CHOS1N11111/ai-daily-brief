@@ -132,7 +132,7 @@ test('分栏和快讯均为空时，单独出现的精选和热点仍可入选',
 });
 
 test('只读模型指定的原文，提取正文，不附加密钥，补读后只做一次决策', () => {
-  const {gas, calls, reads} = setup(read(2), select(3));
+  const {gas, calls, reads, state} = setup(read(2), select(3));
   const html = gas.previewToday();
   assert.equal(reads.length, 1);
   assert.equal(reads[0].url, 'https://example.org/2');
@@ -140,6 +140,10 @@ test('只读模型指定的原文，提取正文，不附加密钥，补读后�
   assert.equal(reads[0].followRedirects, false);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].originals, [{id: 2, text: '正文&证据'}]);
+  assert.deepEqual(state.logs.filter(line => line.startsWith('模型决策 ')), [
+    '模型决策 {"action":"read","ids":[2]}', '模型决策 {"action":"select","ids":[3]}'
+  ]);
+  assert.doesNotMatch(state.logs.join('\n'), /正文&证据|test-value|reader\+brief/);
   assert.match(html, /1 条快讯.*文章 3/);
   assert.doesNotMatch(html, /正文|文章 2|0 条重点/);
 });
