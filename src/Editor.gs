@@ -35,6 +35,7 @@ function modelRequest_(input, originals) {
   const get = key => (props.getProperty(key) || '').trim();
   const base = get('AI_BASE_URL').replace(/\/+$/, '');
   const model = get('AI_MODEL');
+  const effort = get('AI_REASONING_EFFORT');
   const key = get('AI_API_KEY');
   if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[a-z0-9_.-]+)*$/i.test(base) || !model || !key) {
     throw new Error('请检查脚本属性 AI_BASE_URL、AI_MODEL 和 AI_API_KEY。');
@@ -61,6 +62,7 @@ function modelRequest_(input, originals) {
     input: [{role: 'user', content: [{type: 'input_text', text}]}],
     text: {format: {type: 'json_schema', name: 'edition', strict: true, schema}}
   };
+  if (effort) payload.reasoning = {effort};
   return {
     url: base + '/responses', method: 'post', contentType: 'application/json',
     headers: {Authorization: 'Bearer ' + key}, payload: JSON.stringify(payload),
@@ -91,6 +93,9 @@ function decision_(raw, total, canRead) {
         !(action === 'select' || (canRead && action === 'read' && ids.length)) ||
         new Set(ids).size !== ids.length || ids.some(n => !Number.isInteger(n) || n < 1 || n > total)) {
       throw new Error();
+    }
+    if (result.model) {
+      console.log('接口返回模型 ' + result.model + (result.reasoning?.effort ? '，推理强度 ' + result.reasoning.effort : ''));
     }
     const usage = result.usage;
     if (Number.isInteger(usage?.input_tokens) && Number.isInteger(usage?.output_tokens)) {

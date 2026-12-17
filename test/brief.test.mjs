@@ -103,6 +103,19 @@ test('所有栏目、快讯、精选、热榜与来源进模型，预览保持�
   assert.equal(props.aihotSentDate, undefined);
 });
 
+test('初次选稿和补读后使用相同的模型及可选推理强度', () => {
+  const {gas, props} = setup();
+  const payload = originals => JSON.parse(gas.modelRequest_({}, originals).payload);
+  assert.equal(payload(null).reasoning, undefined);
+  props.AI_MODEL = 'test-model';
+  props.AI_REASONING_EFFORT = ' high ';
+  for (const articles of [null, [{id: 1, text: '原文'}]]) {
+    const request = payload(articles);
+    assert.equal(request.model, 'test-model');
+    assert.deepEqual(request.reasoning, {effort: 'high'});
+  }
+});
+
 test('全选不限条数，同标题的不同稿件交给模型判断', () => {
   const ids = Array.from({length: 60}, (_, i) => i + 1);
   const {gas, report, calls} = setup(select(...ids));

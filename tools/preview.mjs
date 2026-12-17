@@ -7,7 +7,7 @@ import vm from 'node:vm';
 async function main() {
   if (process.argv.length > 3) throw new Error('用法：node tools/preview.mjs [output.html]');
   const source = new URL('../src/', import.meta.url);
-  const config = ['AI_BASE_URL', 'AI_MODEL', 'AI_API_KEY'];
+  const config = ['AI_BASE_URL', 'AI_MODEL', 'AI_REASONING_EFFORT', 'AI_API_KEY'];
   const gas = vm.createContext({
     URL,
     PropertiesService: { getScriptProperties: () => ({

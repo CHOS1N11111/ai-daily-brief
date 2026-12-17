@@ -21,6 +21,7 @@ Google Apps Script 从 [AIHOT](https://aihot.news/agent?tab=api) 获取日报与
 | --- | --- |
 | `AI_BASE_URL` | HTTPS 接口根地址，含版本路径，例如 `https://api.openai.com/v1` |
 | `AI_MODEL` | 支持 Responses API 与 JSON Schema 输出的模型 |
+| `AI_REASONING_EFFORT` | 可选的[推理强度](https://developers.openai.com/api/docs/guides/reasoning)，留空时使用模型默认值 |
 | `AI_API_KEY` | 服务密钥 |
 | `GMAIL_FROM` | 已在 Gmail 中验证的发件地址 |
 | `GMAIL_TO` | 收件地址 |
@@ -33,7 +34,7 @@ Google Apps Script 从 [AIHOT](https://aihot.news/agent?tab=api) 获取日报与
 node --test
 ```
 
-将上表三个 `AI_*` 配置放入环境变量或已忽略的 `.env` 文件后，可调用模型预览。省略输出路径时只打印纯文本。请遵守 [AIHOT 公开使用规则](https://aihot.news/terms)，避免频繁拉取同一期。
+将上表中的 `AI_*` 配置放入环境变量或已忽略的 `.env` 文件后，可调用模型预览。省略输出路径时只打印纯文本。请遵守 [AIHOT 公开使用规则](https://aihot.news/terms)，避免频繁拉取同一期。
 
 ```sh
 node --env-file=.env tools/preview.mjs .private/preview.html
