@@ -1,20 +1,47 @@
 # AI Daily Brief
 
-用 Google Apps Script 定时汇总 AI 新闻与技术进展，通过邮件发送中文日报。
+Google Apps Script 从 [AIHOT](https://aihot.news/agent?tab=api) 获取日报与热点榜，交给兼容 Responses API 的模型选稿，再通过 Gmail 发送中文日报。
 
-## 首版设计
+## 选稿与投递
 
-1. 从 [AIHOT 日报接口](https://aihot.news/agent?tab=api) 读取最新一期，按北京时间核对刊期，跳过旧刊和空刊。
-2. 按条目 ID 或链接去重，分栏整理重点和快讯，保留摘要、来源与原文链接。
-3. 生成 HTML 和纯文本两种正文，通过 MailApp 提交发送。使用用户锁防止并发发送，成功后记录刊期。
-4. 定时补试前检查发送记录，已提交的刊期直接跳过。
+模型一次读取当期全部栏目、快讯、头条、精选及热度信息，按事件选稿并排序。脚本校验编号，按返回顺序用原稿生成 HTML 和纯文本邮件，保留已有摘要、来源、原文和 AIHOT 链接。
 
-## 验收要点
+模型需要查证时，可一次指定若干原稿编号。脚本并行读取对应的 HTTPS 页面，每篇提取最多 5,000 个字符供第二次决策。跳转、登录墙和动态页面可能无法获取正文。外部网页不会收到模型密钥或邮箱配置。
 
-- 重复触发或补试时，同一期只提交一次。
-- 接口异常时不标记为已发送，恢复后可补发当天日报。
-- 支持手动发送、检查定时任务和停止推送。
+模型明确选中零条时生成简短通知。旧刊、空数据、接口错误或无效选稿结果会中止本次执行。发送时按北京时间检查刊期，使用脚本锁和发送记录避免重复提交。
 
-## 后续方向
+## 配置
 
-接入论文、开源项目与官方技术博客，按主题筛选，生成每周趋势摘要。
+1. 创建独立的 Apps Script 项目。将 `src/` 内的脚本和清单同步到项目，清单启用 Gmail 高级服务，只申请发信和外部请求权限。
+2. 在项目设置的[脚本属性](https://developers.google.com/apps-script/guides/properties)中配置下表。仅授予可信人员项目编辑权限。
+3. 在编辑器运行 `previewToday`，通过执行日志查看预览。此操作会调用模型，不会发信或写入发送记录。
+4. 运行 `sendToday` 将真实发送。需要自动发送时，在触发器页面添加一个每日时间驱动触发器，选择北京时间上午 9 点所在时段。同步代码不会创建触发器。
+
+| 脚本属性 | 用途 |
+| --- | --- |
+| `AI_BASE_URL` | HTTPS 接口根地址，含版本路径，例如 `https://api.openai.com/v1` |
+| `AI_MODEL` | 支持 Responses API 与 JSON Schema 输出的模型 |
+| `AI_API_KEY` | 服务密钥 |
+| `GMAIL_FROM` | 已在 Gmail 中验证的发件地址 |
+| `GMAIL_TO` | 收件地址 |
+
+## 本地开发
+
+使用 Node.js 22 或更高版本。测试使用模拟接口，无需凭据。
+
+```sh
+node --test
+```
+
+将上表三个 `AI_*` 配置放入环境变量或已忽略的 `.env` 文件后，可调用模型预览。省略输出路径时只打印纯文本。请遵守 [AIHOT 公开使用规则](https://aihot.news/terms)，避免频繁拉取同一期。
+
+```sh
+node --env-file=.env tools/preview.mjs .private/preview.html
+```
+
+使用 [clasp](https://developers.google.com/apps-script/guides/clasp) 同步已有项目时，先开启 Apps Script API 并完成 `clasp login`。在仓库根目录创建仅本地使用的 `.clasp.json`，将 `scriptId` 设为目标项目 ID，`rootDir` 设为 `src`。同步会替换目标项目的脚本文件，请在首次同步前备份线上改动。脚本属性会保留。
+
+```sh
+clasp status
+sh tools/sync.sh
+```
