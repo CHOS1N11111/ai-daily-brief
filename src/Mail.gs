@@ -44,10 +44,8 @@ function mailWebLink_(value) {
   return typeof value === 'string' && /^https?:\/\/[^\s<>"'\u0000-\u001f\u007f]+$/i.test(value) ? value : '';
 }
 
-function formatReport_(date, edition, selected) {
-  const mainCount = selected.filter(entry => !entry.flash).length;
-  const flashCount = selected.length - mainCount;
-  const counts = [mainCount ? mainCount + ' 条重点' : '', flashCount ? flashCount + ' 条快讯' : '']
+function formatReport_(date, edition, selected, hot) {
+  const counts = [selected.length ? selected.length + ' 条重点' : '', hot.length ? hot.length + ' 条热点' : '']
     .filter(Boolean).join(' · ');
   const status = counts || '今日暂无值得关注的重要进展';
   const subject = 'AI 早报 · ' + date + ' ｜ ' + status;
@@ -60,15 +58,15 @@ function formatReport_(date, edition, selected) {
     '<div style="color:#506372;font-size:14px">' + mailEscape_(status) + '</div>'
   ];
   let previousLabel;
-  for (let index = 0; index < selected.length; index++) {
-    const {item, label, flash} = selected[index];
-    if (index === 0 || label !== previousLabel) {
+  for (const {item, label, rank} of selected.concat(hot)) {
+    if (label !== previousLabel) {
       plain.push('', '【' + label + '】');
       html.push('<h2 style="margin:24px 0 4px;padding-top:12px;border-top:2px solid #157968;color:#086959;font-size:18px">' + mailEscape_(label) + '</h2>');
     }
     previousLabel = label;
-    plain.push('', item.title);
-    html.push('<div style="padding:13px 0;border-bottom:1px solid #e4ebef"><strong style="font-size:' + (flash ? 15 : 17) + 'px">' + mailEscape_(item.title) + '</strong>');
+    const title = rank ? rank + '. ' + item.title : item.title;
+    plain.push('', title);
+    html.push('<div style="padding:13px 0;border-bottom:1px solid #e4ebef"><strong style="font-size:' + (rank ? 15 : 17) + 'px">' + mailEscape_(title) + '</strong>');
     if (item.summary) {
       plain.push(item.summary);
       html.push('<div style="margin:5px 0;color:#354c5d">' + mailEscape_(item.summary) + '</div>');

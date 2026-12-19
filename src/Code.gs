@@ -49,11 +49,11 @@ function buildBrief_(date) {
     headers: { Accept: 'application/json', 'Accept-Encoding': 'gzip' },
     muteHttpExceptions: true, timeoutSeconds: 30
   }));
-  const [daily, hot] = UrlFetchApp.fetchAll(requests)
+  const [daily, topics] = UrlFetchApp.fetchAll(requests)
     .map(res => JSON.parse(responseText_(res, 'AIHOT')));
   const report = daily.report;
   if (!report || report.date !== date) throw new Error('尚未取得当期日报。');
-  const {entries, input} = prepareNews_(report, hot.items);
+  const {entries, input, hot} = prepareNews_(report, topics.items);
 
   function ask(originals) {
     const {url, ...options} = modelRequest_(input, originals);
@@ -61,11 +61,11 @@ function buildBrief_(date) {
     return decision_(raw, entries.length, originals === null);
   }
 
-  let choice = ask(null);
+  let choice = entries.length ? ask(null) : {ids: []};
   if (choice.action === 'read') {
     choice = ask(readOriginals_(entries, choice.ids));
   }
   const selected = choice.ids.map(id => entries[id - 1]);
-  console.log('选稿完成，入选 ' + selected.length + ' 条。');
-  return formatReport_(date, report.links?.aihot, selected);
+  console.log('重点新闻 ' + entries.length + ' 条，入选 ' + selected.length + ' 条。另附热点 ' + hot.length + ' 条。');
+  return formatReport_(date, report.links?.aihot, selected, hot);
 }

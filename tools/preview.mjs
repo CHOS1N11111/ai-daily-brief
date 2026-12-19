@@ -29,18 +29,18 @@ async function main() {
     return response;
   }
   const [daily, topics] = await Promise.all(['dailies/latest', 'hot-topics'].map(async path =>
-    (await request('https://aihot.news/api/v1/' + path)).json()));
+    (await request('https://aihot.news/api/v1/' + path, {headers: {Accept: 'application/json'}})).json()));
   const report = daily.report;
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(new Date());
   if (!report || report.date !== today) throw new Error('AIHOT 尚未提供北京时间今天的日报。');
-  const { entries, input } = gas.prepareNews_(report, topics.items);
+  const { entries, input, hot } = gas.prepareNews_(report, topics.items);
   async function decide(originals) {
     const { url, ...options } = gas.modelRequest_(input, originals);
     return gas.decision_(await (await request(url, options)).text(), entries.length, originals === null);
   }
-  let decision = await decide(null);
+  let decision = entries.length ? await decide(null) : {ids: []};
   if (decision.action === 'read') {
     const originals = await Promise.all(decision.ids.map(async id => {
       let text = '';
@@ -54,7 +54,7 @@ async function main() {
     }));
     decision = await decide(originals);
   }
-  const message = gas.formatReport_(report.date, report.links?.aihot, decision.ids.map(id => entries[id - 1]));
+  const message = gas.formatReport_(report.date, report.links?.aihot, decision.ids.map(id => entries[id - 1]), hot);
   if (process.argv[2]) {
     await mkdir(dirname(process.argv[2]), { recursive: true });
     const head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';

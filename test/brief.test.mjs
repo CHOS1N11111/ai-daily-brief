@@ -39,7 +39,9 @@ function setup(...answers) {
     flashes: [{...item(3), summary: undefined}],
     lead: {title: '文章 1'}, highlights: [item(2)]
   };
-  const topics = [{...item(4), rank: 1, sourceCount: 3, signalCount: 7}];
+  const topics = Array.from({length: 10}, (_, i) => ({
+    ...item(101 + i), rank: i + 1, title: '榜单新闻 ' + (i + 1), summary: undefined
+  }));
   const state = {report, topics, props, calls: [], reads: [], mail: [], logs: [], unlocked: 0};
   const gas = vm.createContext({
     console: {log: value => state.logs.push(value)},
@@ -85,22 +87,54 @@ function setup(...answers) {
   return {gas, state, report, calls: state.calls, reads: state.reads, mail: state.mail, props};
 }
 
-test('所有栏目、快讯、精选、热榜与来源进模型，预览保持原文和选稿顺序', () => {
-  const {gas, report, calls, reads, mail, props} = setup(select(4, 3, 1));
+function mailBodies(raw) {
+  const bodies = [...raw.matchAll(/Content-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/g)];
+  assert.equal(bodies.length, 2);
+  return bodies.map(([, body]) => Buffer.from(body, 'base64').toString());
+}
+
+test('只将各栏重点新闻交给模型，保持原稿格式及模型顺序，最后附热榜', () => {
+  const {gas, report, calls, reads, mail, props} = setup(select(3, 1));
   report.sections[0].items[0].title = '访谈 <A> & B';
+  report.sections.push({label: '研究', items: [item(5)]});
+  report.highlights.push(item(6));
+  report.lead.title = '文章 3';
   const html = gas.previewToday();
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].sections[0].items.length, 2);
-  assert.equal(calls[0].sections[0].items[0].summary, '摘要 1');
-  assert.equal(calls[0].flashes[0].source, '来源 3');
-  assert.equal(calls[0].lead.title, '文章 1');
-  assert.deepEqual(calls[0].highlights, [2]);
-  assert.equal(calls[0].hot[0].signalCount, 7);
-  assert.doesNotMatch(JSON.stringify(calls), /test-value|reader\+brief/);
-  assert.match(html, /文章 4.*文章 3.*访谈 &lt;A&gt; &amp; B.*摘要 1.*来源 1.*原文.*AIHOT/);
-  assert.doesNotMatch(html, /文章 2/);
+  assert.deepEqual(Object.keys(calls[0]).sort(), ['date', 'sections']);
+  const candidates = calls[0].sections.flatMap(s => s.items);
+  assert.deepEqual(candidates.map(c => [c.n, c.title]), [[1, '访谈 <A> & B'], [2, '文章 2'], [3, '文章 5']]);
+  assert.equal(candidates[0].summary, '摘要 1');
+  assert.equal(candidates[0].source, '来源 1');
+  assert.doesNotMatch(JSON.stringify(calls), /test-value|reader\+brief|榜单新闻/);
+  assert.match(html, /2 条重点 · 10 条热点.*研究.*文章 5.*资讯.*访谈 &lt;A&gt; &amp; B.*摘要 1.*来源 1.*原文.*AIHOT.*实时热点/);
+  assert.doesNotMatch(html, /文章 [236]|快讯/);
   assert.equal(reads.length + mail.length, 0);
   assert.equal(props.aihotSentDate, undefined);
+});
+
+test('两种邮件正文都按原榜顺序列出十条热点，保留和重点重合的稿件', () => {
+  const {gas, state, mail, calls} = setup(select(2));
+  state.topics[4] = {...item(2), rank: 5};
+  gas.sendToday();
+  assert.equal(calls.length, 1);
+  const [plain, html] = mailBodies(mail[0]);
+  assert.match(plain, /^AI 早报 .*1 条重点 · 10 条热点/);
+  for (const body of [plain, html]) {
+    assert.doesNotMatch(body, /快讯|文章 3/);
+    const parts = body.split('实时热点');
+    assert.equal(parts.length, 2);
+    assert.match(parts[0], /文章 2/);
+    const ranking = parts[1];
+    let position = -1;
+    for (const topic of state.topics) {
+      const next = ranking.indexOf(topic.rank + '. ' + topic.title);
+      assert.ok(next > position);
+      assert.ok(ranking.includes(topic.links.original) && ranking.includes(topic.links.aihot));
+      position = next;
+    }
+    assert.equal((ranking.match(/\d+\. (榜单新闻|文章) /g) || []).length, 10);
+  }
 });
 
 test('初次选稿和补读后使用相同的模型及可选推理强度', () => {
@@ -120,36 +154,40 @@ test('全选不限条数，同标题的不同稿件交给模型判断', () => {
   const ids = Array.from({length: 60}, (_, i) => i + 1);
   const {gas, report, calls} = setup(select(...ids));
   report.sections[0].items = ids.map(() => item(1));
-  assert.equal(gas.previewToday().match(/<strong /g).length, 60);
+  assert.equal(gas.previewToday().match(/文章 1<\/strong>/g).length, 60);
   assert.equal(calls[0].sections[0].items.length, 60);
 });
 
-test('分栏和快讯均为空时，单独出现的精选和热点仍可入选', () => {
-  const {gas, report} = setup(select(2, 1));
+test('日报没有重点时直接展示热榜，不调用模型或回填快讯和精选', () => {
+  const {gas, report, calls} = setup();
   report.sections = [];
-  report.flashes = [];
-  assert.match(gas.previewToday(), /文章 4.*文章 2/);
+  const html = gas.previewToday();
+  assert.equal(calls.length, 0);
+  assert.match(html, /10 条热点.*实时热点.*10\. 榜单新闻 10/);
+  assert.doesNotMatch(html, /文章 [123]|快讯|条重点|暂无/);
 });
 
 test('只读模型指定的原文，提取正文，不附加密钥，补读后只做一次决策', () => {
-  const {gas, calls, reads, state} = setup(read(2), select(3));
+  const {gas, calls, reads, state} = setup(read(2), select(1));
   const html = gas.previewToday();
   assert.equal(reads.length, 1);
   assert.equal(reads[0].url, 'https://example.org/2');
   assert.equal(reads[0].headers.Authorization, undefined);
   assert.equal(reads[0].followRedirects, false);
   assert.equal(calls.length, 2);
+  assert.doesNotMatch(JSON.stringify(calls), /文章 3|榜单新闻|flashes|hot/);
   assert.deepEqual(calls[1].originals, [{id: 2, text: '正文&证据'}]);
   assert.deepEqual(state.logs.filter(line => line.startsWith('模型决策 ')), [
-    '模型决策 {"action":"read","ids":[2]}', '模型决策 {"action":"select","ids":[3]}'
+    '模型决策 {"action":"read","ids":[2]}', '模型决策 {"action":"select","ids":[1]}'
   ]);
   assert.doesNotMatch(state.logs.join('\n'), /正文&证据|test-value|reader\+brief/);
-  assert.match(html, /1 条快讯.*文章 3/);
-  assert.doesNotMatch(html, /正文|文章 2|0 条重点/);
+  assert.match(html, /1 条重点.*文章 1.*实时热点/);
+  assert.doesNotMatch(html, /正文|文章 2|快讯/);
 });
 
 test('内网、非 HTTPS 和重定向不跟随，原文不可读仍由模型决定', () => {
   const {gas, report, reads, calls, state} = setup(read(1, 2, 3), select(2));
+  report.sections[0].items.push(item(5));
   report.sections[0].items[0].links.original = 'https://127.0.0.1/admin';
   report.sections[0].items[1].links.original = 'http://example.org';
   state.pageStatus = 302;
@@ -158,7 +196,7 @@ test('内网、非 HTTPS 和重定向不跟随，原文不可读仍由模型决�
   assert.deepEqual(calls[1].originals.map(o => o.text), ['', '', '']);
 });
 
-test('零条生成明确通知，HTML 和纯文本都有正文，同期重复调用仅提交一次', () => {
+test('重点零条入选仍发送完整热榜，同期重复调用仅提交一次', () => {
   const {gas, state, mail, props} = setup(select());
   gas.sendToday();
   gas.sendToday();
@@ -166,9 +204,21 @@ test('零条生成明确通知，HTML 和纯文本都有正文，同期重复调
   assert.equal(state.feeds, 1);
   assert.equal(props.aihotSentDate, date);
   assert.match(mail[0], /<news\+robot@example.org>\r\nTo: reader\+brief@example.org/);
-  const bodies = [...mail[0].matchAll(/Content-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/g)];
-  assert.equal(bodies.length, 2);
-  for (const [,body] of bodies) assert.match(Buffer.from(body, 'base64').toString(), /今日暂无值得关注的重要进展/);
+  for (const body of mailBodies(mail[0])) {
+    assert.match(body, /10 条热点[\s\S]*实时热点[\s\S]*10\. 榜单新闻 10/);
+    assert.doesNotMatch(body, /条重点|暂无|快讯|文章 [123]/);
+  }
+});
+
+test('按实际榜单条数排版，空榜时只展示入选重点', () => {
+  const {gas, state} = setup(select(1), select(2), select());
+  state.topics.length = 2;
+  assert.match(gas.previewToday(), /1 条重点 · 2 条热点.*2\. 榜单新闻 2/);
+  state.topics.length = 0;
+  const html = gas.previewToday();
+  assert.match(html, /1 条重点.*文章 2/);
+  assert.doesNotMatch(html, /热点|快讯/);
+  assert.match(gas.previewToday(), /今日暂无值得关注的重要进展/);
 });
 
 test('旧记录和出刊前均跳过，不消耗模型额度', () => {
@@ -183,11 +233,12 @@ test('旧记录和出刊前均跳过，不消耗模型额度', () => {
 });
 
 test('无效响应、拒答、非法编号或第二次读稿请求不当作空选', () => {
-  for (const bad of [select(0), select(5), select(1, 1), select('1'), read(), null,
+  for (const bad of [select(0), select(3), read(3), select(1, 1), select('1'), read(), null,
     'not JSON', '{"status":"incomplete"}', '{"status":"completed","output":[]}', {ids: []}]) {
     const {gas, mail, state, props} = setup(bad);
     assert.throws(() => gas.sendToday(), /选稿响应/);
     assert.equal(mail.length, 0);
+    assert.equal(state.reads.length, 0);
     assert.equal(state.unlocked, 1);
     assert.equal(props.aihotSentDate, undefined);
   }
